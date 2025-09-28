@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Fruit Catcher</title>
+  <style>
+    :root{--bg:#0f1724;--panel:#0b1220;--accent:#ffd166;--text:#e6eef8}
+    *{box-sizing:border-box;font-family:system-ui,-apple-system,Segoe UI,Roboto,'Helvetica Neue',Arial}
+    html,body{height:100%;margin:0;background:linear-gradient(180deg,var(--bg),#071020);color:var(--text)}
+    .wrap{min-height:100%;display:flex;align-items:center;justify-content:center;padding:24px}
+    .card{width:820px;max-width:100%;background:linear-gradient(180deg,rgba(255,255,255,0.02),transparent);border:1px solid rgba(255,255,255,0.03);border-radius:14px;padding:16px;box-shadow:0 8px 30px rgba(2,6,23,0.6)}
+    header{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+    h1{font-size:20px;margin:0}
+    .controls{display:flex;gap:8px;align-items:center}
+    button{background:var(--panel);color:var(--text);border:1px solid rgba(255,255,255,0.04);padding:8px 12px;border-radius:8px;cursor:pointer}
+    .meta{display:flex;gap:12px;align-items:center}
+    canvas{display:block;background:linear-gradient(180deg,#092235,#052032);border-radius:10px;width:100%;height:480px}
+    .footer{display:flex;justify-content:space-between;align-items:center;margin-top:10px}
+    .hint{opacity:0.9;font-size:13px}
+    .score{font-weight:700;color:var(--accent)}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <header>
+        <h1>Fruit Catcher</h1>
+        <div class="controls">
+          <div class="meta">
+            <div>Score: <span id="score" class="score">0</span></div>
+            <div>Lives: <span id="lives">3</span></div>
+          </div>
+          <button id="startBtn">Start</button>
+          <button id="muteBtn">🔊</button>
+        </div>
+      </header>
+
+      <canvas id="gameCanvas" width="780" height="480"></canvas>
+
+      <div class="footer">
+        <div class="hint">Move the basket with mouse or ← → keys. Catch fruits, avoid rotten ones.</div>
+        <div>Fruits: 🍎 🍌 🍇 🍊 🍍 • Rotten: 🥀</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Simple Fruit Catcher — single-file
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const startBtn = document.getElementById('startBtn');
+    const muteBtn = document.getElementById('muteBtn');
+    const scoreEl = document.getElementById('score');
+    const livesEl = document.getElementById('lives');
+
+    let W = canvas.width, H = canvas.height;
+    let running = false, score = 0, lives = 3, muted = false;
+    let basket = {x: W/2 - 50, y: H - 60, w: 100, h: 40, speed: 8};
+    let fruits = [];
+    let keys = {};
+    let spawnInterval = 900; // ms
+    let lastSpawn = 0;
+    let lastTime = 0;
+
+    const fruitTypes = [
+      {emoji:'🍎',points:10, rotten:false},
+      {emoji:'🍌',points:8, rotten:false},
+      {emoji:'🍇',points:12, rotten:false},
+      {emoji:'🍊',points:9, rotten:false},
+      {emoji:'🍍',points:15, rotten:false},
+      {emoji:'🥀',points:-10, rotten:true} // rotten
+    ];
+
+    function rand(min,max){return Math.random()*(max-min)+min}
+
+    function spawnFruit(){
+      const t = JSON.parse(JSON.stringify(fruitTypes[Math.floor(Math.random()*fruitTypes.length)]));
+      const obj = {emoji:t.emoji,points:t.points,rotten:t.rotten,x:rand(20,W-40),y:-30,size:36,vy:rand(80,160)};
+      fruits.push(obj);
+    }
+
+    function reset(){
+      fruits=[];score=0;lives=3;scoreEl.textContent=0;livesEl.textContent=3; spawnInterval=900;
+    }
+
+    function start(){
+      reset(); running=true; lastTime=performance.now(); lastSpawn=0; requestAnimationFrame(loop);
+      startBtn.textContent='Restart';
+    }
+
+    function endGame(){
+      running=false; alert('Game over! Your score: '+score); startBtn.textContent='Start';
+    }
+
+    function update(dt){
+      // input
+      if(keys.ArrowLeft) basket.x -= basket.speed*dt/16;
+      if(keys.ArrowRight) basket.x += basket.speed*dt/16;
+      // mouse constrained handled by move event
+      basket.x = Math.max(6, Math.min(W - basket.w - 6, basket.x));
+
+      // spawn
+      lastSpawn += dt;
+      if(lastSpawn > spawnInterval){ spawnFruit(); lastSpawn = 0; spawnInterval = Math.max(420, spawnInterval * 0.99); }
+
+      // update fruits
+      for(let i=fruits.length-1;i>=0;i--){
+        const f = fruits[i];
+        f.y += f.vy * dt/1000;
+        // check catch
+        if(f.y + f.size/2 >= basket.y){
+          if(f.x > basket.x - 10 && f.x < basket.x + basket.w + 10){
+            // caught
+            score += f.points;
+            if(!muted) playBeep(f.rotten?220:880,0.08);
+            fruits.splice(i,1);
+            scoreEl.textContent = score;
+            continue;
+          }
+        }
+        // missed
+        if(f.y > H + 40){
+          if(!f.rotten){ lives--; livesEl.textContent = lives; if(!muted) playBeep(150,0.12); }
+          fruits.splice(i,1);
+          if(lives<=0){ endGame(); }
+        }
+      }
+    }
+
+    function draw(){
+      ctx.clearRect(0,0,W,H);
+      // background subtle grid
+      ctx.fillStyle = 'rgba(255,255,255,0.02)';
+      for(let gx=0;gx<W;gx+=40){ ctx.fillRect(gx,0,1,H); }
+
+      // fruits
+      ctx.textAlign='center'; ctx.textBaseline='middle';
+      for(const f of fruits){
+        ctx.font = (f.size)+'px serif';
+        ctx.fillText(f.emoji, f.x, f.y);
+      }
+
+      // basket
+      ctx.fillStyle = '#102540';
+      roundRect(ctx,basket.x,basket.y,basket.w,basket.h,10,true,false);
+      ctx.font = '18px sans-serif'; ctx.fillStyle='#fff'; ctx.fillText('🧺', basket.x + basket.w/2, basket.y + basket.h/2 - 4);
+
+      // HUD
+      ctx.fillStyle='rgba(0,0,0,0.25)';
+      ctx.fillRect(8,8,160,38);
+      ctx.fillStyle='#fff'; ctx.font='14px sans-serif'; ctx.textAlign='left'; ctx.fillText('Score: '+score, 16, 28);
+    }
+
+    function loop(ts){
+      if(!running) return;
+      const dt = ts - lastTime; lastTime = ts;
+      update(dt); draw();
+      requestAnimationFrame(loop);
+    }
+
+    // helpers
+    function roundRect(ctx,x,y,w,h,r,fill,stroke){ if(typeof r==='undefined') r=5; ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); if(fill) ctx.fill(); if(stroke) ctx.stroke(); }
+
+    // input
+    window.addEventListener('keydown',e=>{ keys[e.key]=true; });
+    window.addEventListener('keyup',e=>{ keys[e.key]=false; });
+    canvas.addEventListener('mousemove',e=>{
+      const rect = canvas.getBoundingClientRect();
+      const mx = (e.clientX - rect.left) * (canvas.width/rect.width);
+      basket.x = mx - basket.w/2;
+    });
+
+    // touch support
+    canvas.addEventListener('touchmove',e=>{ e.preventDefault(); const t = e.touches[0]; const rect = canvas.getBoundingClientRect(); const mx = (t.clientX - rect.left) * (canvas.width/rect.width); basket.x = mx - basket.w/2; }, {passive:false});
+
+    // start button
+    startBtn.addEventListener('click',()=>{ if(running){ reset(); } start(); });
+
+    // simple beep
+    function playBeep(freq,duration){ try{
+      const ctxAudio = new (window.AudioContext || window.webkitAudioContext)();
+      const o = ctxAudio.createOscillator(); const g = ctxAudio.createGain();
+      o.type='sine'; o.frequency.setValueAtTime(freq, ctxAudio.currentTime); g.gain.setValueAtTime(0.06, ctxAudio.currentTime);
+      o.connect(g); g.connect(ctxAudio.destination);
+      o.start(); o.stop(ctxAudio.currentTime + duration);
+    }catch(e){/*audio may be blocked*/}
+    }
+
+    muteBtn.addEventListener('click',()=>{ muted = !muted; muteBtn.textContent = muted? '🔇' : '🔊'; });
+
+    // responsive
+    function resize(){
+      const rect = canvas.getBoundingClientRect();
+      W = canvas.width; H = canvas.height; basket.y = H - 60; // keep
+    }
+    window.addEventListener('resize', resize);
+
+    // initial draw
+    draw();
+
+    // small welcome message
+    setTimeout(()=>{
+      ctx.save(); ctx.globalAlpha=0.95; ctx.fillStyle='rgba(255,255,255,0.02)'; ctx.fillRect(0,0,W,H); ctx.restore();
+      ctx.fillStyle='#fff'; ctx.font='22px sans-serif'; ctx.textAlign='center'; ctx.fillText('Press Start to catch fruits!', W/2, H/2 - 10);
+      ctx.font='14px sans-serif'; ctx.fillText('Avoid rotten fruits. Use mouse or arrow keys.', W/2, H/2 + 18);
+    },20);
+  </script>
+</body>
+</html>
